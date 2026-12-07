@@ -244,14 +244,22 @@ func withoutDangling(k *refs.Known, p string, data []byte) ([]byte, []Dropped, e
 }
 
 // skipped reports paths that are not compared: a skipped user and their keys
-// and ACL, and per-user groups.
+// and ACL, and per-user groups and their ACLs, which restore doesn't create
+// (a target makes its own as users join).
 func skipped(p string, users map[string]bool) bool {
 	if rest, ok := strings.CutPrefix(p, "server/users/"); ok {
 		name, _, _ := strings.Cut(strings.TrimSuffix(rest, ".json"), "/")
 		return users[name]
 	}
 	segs := strings.Split(p, "/")
-	return len(segs) == 4 && segs[0] == "orgs" && segs[2] == "groups" && usag.MatchString(strings.TrimSuffix(segs[3], ".json"))
+	isUSAG := func(file string) bool { return usag.MatchString(strings.TrimSuffix(file, ".json")) }
+	switch {
+	case len(segs) == 4 && segs[0] == "orgs" && segs[2] == "groups":
+		return isUSAG(segs[3])
+	case len(segs) == 5 && segs[0] == "orgs" && segs[2] == "acls" && segs[3] == "groups":
+		return isUSAG(segs[4])
+	}
+	return false
 }
 
 // normalize decodes a stored object and removes what a server regenerates.

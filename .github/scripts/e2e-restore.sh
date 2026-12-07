@@ -3,9 +3,9 @@
 # it: plan, restore, verify --server, then back the target up and diff the
 # two backups.
 #
-# A source can name users it no longer holds (the Erlang Cinc Server keeps a deleted user's
-# name in groups and ACLs). Restore drops those names and exits 3, and verify
-# then exits 3 too. Every dropped name must be one of the users listed in the
+# A source can name users it no longer holds (a server that kept a deleted
+# user's name in groups and ACLs). Restore drops those names and exits 3, and
+# verify then exits 3 too. Every dropped name must be one of the users listed in the
 # deleted-users file (as cmd/seed prints them: "deleted-user <name>"), and
 # nothing else may differ.
 #

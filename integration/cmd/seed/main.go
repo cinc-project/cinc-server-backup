@@ -18,11 +18,11 @@
 //     permissions
 //
 // Then bob, after being put in a group and a node ACL, is removed from acme
-// and deleted. The Erlang Cinc Server keeps his name in that group and ACL
-// (cinc-server-ng removes it), so a backup of an Erlang server names a user it
-// doesn't hold, and restore must drop exactly that name. The deleted user is
-// printed on stdout as "deleted-user bob", for the job to check restore's
-// report against.
+// and deleted. Cinc Server 15 and cinc-server-ng both take his name out of
+// that group and ACL; a server that kept it would hand restore a name the
+// backup doesn't hold, which restore may drop and nothing else. The deleted
+// user is printed on stdout as "deleted-user bob", for the job to check
+// restore's report against.
 //
 // Usage: seed --server URL --key pivotal.pem [--user pivotal]
 package main
@@ -216,8 +216,8 @@ func (s *seeder) policies() {
 	s.do("POST", "/organizations/acme/policies/web/revisions", string(lock(strings.Repeat("b", 40))))
 }
 
-// deleteBob removes bob from acme and deletes him, leaving his name in the
-// devs group and web01's read ACL on the Erlang Cinc Server.
+// deleteBob removes bob from acme and deletes him after he was put in the
+// devs group and web01's read ACL.
 func (s *seeder) deleteBob() {
 	s.do("DELETE", "/organizations/acme/users/bob", "")
 	s.do("DELETE", "/users/bob", "")

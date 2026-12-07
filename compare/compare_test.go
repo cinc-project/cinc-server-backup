@@ -44,9 +44,11 @@ var base = map[string]string{
 	"orgs/acme/members.json":                 `[{"user":{"username":"alice"}},{"user":{"username":"bob"}}]`,
 	"orgs/acme/groups/users.json":            `{"groupname":"users","actors":["alice"],"users":["alice","bob"],"clients":[],"groups":["` + usagName + `"]}`,
 	"orgs/acme/groups/" + usagName + ".json": `{"groupname":"` + usagName + `","users":["alice"]}`,
-	"orgs/acme/acls/nodes/web01.json":        `{"read":{"actors":["b","a"],"groups":["admins","` + usagName + `"]}}`,
-	"orgs/acme/data_bags/secrets.json":       `{"db":"http://old-host/organizations/acme/data/secrets/db"}`,
-	"orgs/acme/cookbooks/nginx/1.0.0.json":   `{"all_files":[{"path":"b","checksum":"x","url":"http://old/b"},{"path":"a","checksum":"y","url":"http://old/a"}]}`,
+	// Its ACL, which a target that never had the group can't hold either.
+	"orgs/acme/acls/groups/" + usagName + ".json": `{"read":{"actors":["alice"],"groups":["admins"]}}`,
+	"orgs/acme/acls/nodes/web01.json":             `{"read":{"actors":["b","a"],"groups":["admins","` + usagName + `"]}}`,
+	"orgs/acme/data_bags/secrets.json":            `{"db":"http://old-host/organizations/acme/data/secrets/db"}`,
+	"orgs/acme/cookbooks/nginx/1.0.0.json":        `{"all_files":[{"path":"b","checksum":"x","url":"http://old/b"},{"path":"a","checksum":"y","url":"http://old/a"}]}`,
 }
 
 func with(over map[string]string, drop ...string) map[string]string {
@@ -76,7 +78,7 @@ func TestEquivalentBackupsHaveNoDifferences(t *testing.T) {
 		"orgs/acme/acls/nodes/web01.json":      `{"read":{"actors":["a","b"],"groups":["admins","fedcba9876543210fedcba9876543210"]}}`,
 		"orgs/acme/data_bags/secrets.json":     `{"db":"http://new-host/organizations/acme/data/secrets/db"}`,
 		"orgs/acme/cookbooks/nginx/1.0.0.json": `{"all_files":[{"path":"a","checksum":"y","url":"http://new/a"},{"path":"b","checksum":"x","url":"http://new/b"}]}`,
-	}, "orgs/acme/groups/"+usagName+".json"), "file")
+	}, "orgs/acme/groups/"+usagName+".json", "orgs/acme/acls/groups/"+usagName+".json"), "file")
 
 	diffs, err := Backups(a, b, Options{SkipUsers: []string{"pivotal"}})
 	if err != nil {
@@ -223,8 +225,8 @@ func TestCompareCountsPreservedRegeneratedAndSkipped(t *testing.T) {
 	if res.Regenerated != 1 {
 		t.Errorf("regenerated = %d, want 1 (the org guid)", res.Regenerated)
 	}
-	if res.Skipped != 2 {
-		t.Errorf("skipped = %d, want 2 (pivotal and the per-user group)", res.Skipped)
+	if res.Skipped != 3 {
+		t.Errorf("skipped = %d, want 3 (pivotal, the per-user group and its ACL)", res.Skipped)
 	}
 }
 
