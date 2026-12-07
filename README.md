@@ -41,7 +41,20 @@ tar -xzf "cinc-server-backup_${VERSION}_linux_amd64.tar.gz"
 sudo install "cinc-server-backup_${VERSION}_linux_amd64/cinc-server-backup" /usr/local/bin/
 ```
 
-Each release has a `SHA256SUMS` file to check a download against (`sha256sum --ignore-missing -c SHA256SUMS`). Every archive also carries a signed build-provenance attestation, so with the [GitHub CLI](https://cli.github.com) you can confirm it was built from this repository by its release workflow:
+On Debian, Ubuntu, RHEL, Fedora and their relatives, the `.deb` and `.rpm` packages install the same binary as `/usr/bin/cinc-server-backup`, along with bash, zsh and fish completions, and let the package manager remove it cleanly:
+
+```sh
+# Debian, Ubuntu
+curl -LO "https://github.com/cinc-project/cinc-server-backup/releases/download/${VERSION}/cinc-server-backup_${VERSION}_linux_amd64.deb"
+sudo apt install "./cinc-server-backup_${VERSION}_linux_amd64.deb"
+
+# RHEL, Fedora, Rocky, Alma
+sudo dnf install "https://github.com/cinc-project/cinc-server-backup/releases/download/${VERSION}/cinc-server-backup_${VERSION}_linux_amd64.rpm"
+```
+
+Use `arm64` in place of `amd64` on ARM servers. There is no package repository, so upgrade by installing a newer release the same way.
+
+Each release has a `SHA256SUMS` file to check a download against (`sha256sum --ignore-missing -c SHA256SUMS`). Every download also carries a signed build-provenance attestation, so with the [GitHub CLI](https://cli.github.com) you can confirm it was built from this repository by its release workflow:
 
 ```sh
 gh attestation verify "cinc-server-backup_${VERSION}_linux_amd64.tar.gz" --repo cinc-project/cinc-server-backup
