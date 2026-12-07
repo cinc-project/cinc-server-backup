@@ -8,6 +8,7 @@ permissions:
 
 jobs:
   test:
+    name: Unit tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -18,6 +19,7 @@ jobs:
       - run: go test -race -coverprofile=coverage.out ./...
 
   integration:
+    name: Integration tests (in-process cinc-server-ng)
     # Backs up an in-memory cinc-server-ng, through the crawler and the CLI.
     # A separate Go module (./integration) so the cinc-server-ng dependency
     # never reaches the root module, which cinc-server-ng itself imports.
@@ -32,6 +34,7 @@ jobs:
         working-directory: integration
 
   lint:
+    name: Lint (golangci-lint)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,7 +54,8 @@ jobs:
           version: v2.14.0
           working-directory: integration
 
-  e2e-ng:
+  ng-to-ng:
+    name: Back up cinc-server-ng, restore into cinc-server-ng
     # Backs up a real cinc-server-ng (the released container image, loaded with
     # its own dev/test-repo fixture), restores it into a fresh one, backs that
     # up and diffs the two backups. The version tracks integration/go.mod, so a
@@ -77,11 +81,12 @@ jobs:
         env:
           NG_IMAGE: ${{ steps.ng.outputs.image }}
 
-  erchef-source:
-    # Seeds a real Erlang Cinc Server (erchef) through its API with the cases
-    # a migration must carry (cmd/seed), backs it up, and migrates the backup
+  erlang-to-ng:
+    name: Back up Erlang Cinc Server, migrate into cinc-server-ng
+    # Seeds a real Erlang Cinc Server through its API with the cases a
+    # migration must carry (cmd/seed), backs it up, and migrates the backup
     # into a fresh cinc-server-ng: restore, verify --server, back the target
-    # up and diff. The backup goes on to erchef-target. The Cinc Server
+    # up and diff. The backup goes on to erlang-to-erlang. The Cinc Server
     # version is pinned, so an upstream release can't turn a pull request red
     # without a commit.
     runs-on: ubuntu-latest
@@ -106,15 +111,15 @@ jobs:
           SSL_CERT_FILE: ${{ github.workspace }}/../e2e/certs.pem
         run: |
           "$WORKDIR/seed" --server "$CINC_URL" --key "$WORKDIR/pivotal.pem" | tee "$WORKDIR/deleted-users"
-          "$CSB" backup --server "$CINC_URL" --key "$WORKDIR/pivotal.pem" -o "$WORKDIR/erchef.csb"
-          "$CSB" verify "$WORKDIR/erchef.csb"
-          "$CSB" inspect "$WORKDIR/erchef.csb"
-          cp "$WORKDIR/erchef.csb" "$WORKDIR/deleted-users" "$RUNNER_TEMP/"
+          "$CSB" backup --server "$CINC_URL" --key "$WORKDIR/pivotal.pem" -o "$WORKDIR/erlang.csb"
+          "$CSB" verify "$WORKDIR/erlang.csb"
+          "$CSB" inspect "$WORKDIR/erlang.csb"
+          cp "$WORKDIR/erlang.csb" "$WORKDIR/deleted-users" "$RUNNER_TEMP/"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: erchef-backup
+          name: erlang-server-backup
           path: |
-            ${{ runner.temp }}/erchef.csb
+            ${{ runner.temp }}/erlang.csb
             ${{ runner.temp }}/deleted-users
           retention-days: 7
       - name: Start an empty cinc-server-ng
@@ -131,7 +136,7 @@ jobs:
           docker logs ng; exit 1
       - name: Migrate into cinc-server-ng
         run: |
-          OUT="$WORKDIR/to-ng" .github/scripts/e2e-restore.sh "$WORKDIR/erchef.csb" "$WORKDIR/deleted-users" \
+          OUT="$WORKDIR/to-ng" .github/scripts/e2e-restore.sh "$WORKDIR/erlang.csb" "$WORKDIR/deleted-users" \
             http://127.0.0.1:18890 "$WORKDIR/ng/pivotal.pem"
       - name: Server logs
         if: failure()
@@ -140,10 +145,11 @@ jobs:
           sudo cinc-server-ctl status || true
           sudo tail -n 200 /var/log/cinc-project/opscode-erchef/current || true
 
-  erchef-target:
-    # Restores erchef-source's backup into a fresh Erlang Cinc Server: restore,
+  erlang-to-erlang:
+    name: Restore Erlang Cinc Server backup into Erlang Cinc Server
+    # Restores erlang-to-ng's backup into a fresh Erlang Cinc Server: restore,
     # verify --server, back the target up and diff.
-    needs: erchef-source
+    needs: erlang-to-ng
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -160,14 +166,14 @@ jobs:
         run: echo "CINC_URL=$(.github/scripts/install-cinc-server.sh)" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: erchef-backup
-          path: ${{ runner.temp }}/erchef-backup
+          name: erlang-server-backup
+          path: ${{ runner.temp }}/erlang-server-backup
       - name: Restore into Cinc Server
         env:
           SSL_CERT_FILE: ${{ github.workspace }}/../e2e/certs.pem
         run: |
-          OUT="$WORKDIR/to-erchef" .github/scripts/e2e-restore.sh "$RUNNER_TEMP/erchef-backup/erchef.csb" \
-            "$RUNNER_TEMP/erchef-backup/deleted-users" "$CINC_URL" "$WORKDIR/pivotal.pem"
+          OUT="$WORKDIR/to-erlang" .github/scripts/e2e-restore.sh "$RUNNER_TEMP/erlang-server-backup/erlang.csb" \
+            "$RUNNER_TEMP/erlang-server-backup/deleted-users" "$CINC_URL" "$WORKDIR/pivotal.pem"
       - name: Server logs
         if: failure()
         run: |

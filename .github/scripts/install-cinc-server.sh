@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install and start the Erlang Cinc Server (erchef) on a GitHub Actions
+# Install and start the Erlang Cinc Server on a GitHub Actions
 # runner, for the end-to-end jobs. Afterwards:
 #   $WORKDIR/pivotal.pem  the superuser's key, readable by the runner user
 #   $WORKDIR/ca.pem       the server's self-signed certificate
@@ -31,10 +31,10 @@ sudo cinc-server-ctl reconfigure --chef-license=accept >&2
 
 # Requests on the external interface fall through to nginx's landing page on
 # a fresh install (a maintenance-mode allowlist read fails), while loopback
-# requests reach erchef. The certificate names $fqdn, so TLS still verifies.
+# requests reach the API. The certificate names $fqdn, so TLS still verifies.
 echo "127.0.0.1 $fqdn" | sudo tee -a /etc/hosts >&2
 
-# reconfigure returns before erchef serves.
+# reconfigure returns before the API serves.
 ready() { grep -q '"status":"pong"' <<<"$(curl -fsSk "https://$fqdn/_status" 2>/dev/null)"; }
 for _ in $(seq 60); do
 	ready && break
@@ -53,7 +53,7 @@ openssl s_client -showcerts -connect 127.0.0.1:443 -servername "$fqdn" </dev/nul
 test -s "$WORKDIR/ca.pem"
 cat /etc/ssl/certs/ca-certificates.crt "$WORKDIR/ca.pem" >"$WORKDIR/certs.pem"
 
-# An API path answered with HTML means requests aren't reaching erchef.
+# An API path answered with HTML means requests aren't reaching the API.
 body=$(curl -sS --cacert "$WORKDIR/ca.pem" -H "X-Chef-Version: 18.10.17" "https://$fqdn/users")
 if grep -qi "<!DOCTYPE html>" <<<"$body"; then
 	echo "Cinc Server answered an API path with its landing page:" >&2
