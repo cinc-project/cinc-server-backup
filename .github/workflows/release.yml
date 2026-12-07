@@ -1,0 +1,66 @@
+name: release
+
+# Build cinc-server-backup for each platform and attach the archives, with
+# SHA256SUMS and a signed build-provenance attestation, to the GitHub Release.
+# Runs when a release is published; run it by hand with a tag to (re)build the
+# assets of an existing release.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build, e.g. v0.1.0
+        required: true
+
+permissions:
+  contents: write # upload release assets
+  id-token: write # OIDC token for keyless Sigstore signing of the provenance
+  attestations: write # record the attestation in GitHub's store
+
+jobs:
+  binaries:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Check tag
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::not a version tag: $TAG"; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # No cache in a release build: the Actions cache is shared across refs,
+          # so a poisoned entry from a lower-trust run would ship in the assets.
+          cache: false
+
+      - name: Build archives
+        env:
+          VERSION: ${{ env.TAG }}
+        run: .github/scripts/dist.sh
+
+      - name: Check the Linux binary
+        run: |
+          tar -xzf "dist/cinc-server-backup_${TAG}_linux_amd64.tar.gz" -C "$RUNNER_TEMP"
+          got=$("$RUNNER_TEMP/cinc-server-backup_${TAG}_linux_amd64/cinc-server-backup" version)
+          echo "$got"
+          [ "$got" = "cinc-server-backup $TAG" ]
+
+      # Verify a download with:
+      #   gh attestation verify <file> --repo cinc-project/cinc-server-backup
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.zip
+
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/*.tar.gz dist/*.zip dist/SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
