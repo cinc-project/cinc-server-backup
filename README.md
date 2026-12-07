@@ -32,7 +32,22 @@ It replaces knife-ec-backup. You'll want it when you need to:
 
 ## Install
 
-With Go 1.27 or newer:
+Download the archive for your platform from the [latest release](https://github.com/cinc-project/cinc-server-backup/releases/latest). There are builds for Linux and macOS (amd64 and arm64) and Windows (amd64 and arm64). Each is a single binary with no dependencies, so you can copy it onto the server or a machine that can reach it. On Linux, for example:
+
+```sh
+VERSION=v0.1.0   # the release you want
+curl -LO "https://github.com/cinc-project/cinc-server-backup/releases/download/${VERSION}/cinc-server-backup_${VERSION}_linux_amd64.tar.gz"
+tar -xzf "cinc-server-backup_${VERSION}_linux_amd64.tar.gz"
+sudo install "cinc-server-backup_${VERSION}_linux_amd64/cinc-server-backup" /usr/local/bin/
+```
+
+Each release has a `SHA256SUMS` file to check a download against (`sha256sum --ignore-missing -c SHA256SUMS`). Every archive also carries a signed build-provenance attestation, so with the [GitHub CLI](https://cli.github.com) you can confirm it was built from this repository by its release workflow:
+
+```sh
+gh attestation verify "cinc-server-backup_${VERSION}_linux_amd64.tar.gz" --repo cinc-project/cinc-server-backup
+```
+
+Or build it from source, with Go 1.27 or newer:
 
 ```sh
 go install github.com/cinc-project/cinc-server-backup/cmd/cinc-server-backup@latest

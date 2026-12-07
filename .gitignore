@@ -3,3 +3,4 @@ go.work.sum
 /cinc-server-backup
 *.csb
 *.csb.partial
+/dist/
