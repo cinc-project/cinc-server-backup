@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
@@ -381,25 +382,43 @@ func (cr *crawler) checkBlobURL(raw string) error {
 	return cr.blobHosts.check(u)
 }
 
-// hostSet is the set of hosts cookbook files may be fetched from.
+// hostSet is the set of hosts cookbook files may be fetched from, keyed by
+// hostKey.
 type hostSet map[string]bool
 
 func blobHosts(serverURL string, opts Options) hostSet {
 	hs := hostSet{}
 	if u, err := url.Parse(serverURL); err == nil {
-		hs[strings.ToLower(u.Host)] = true
+		hs[hostKey(u.Host)] = true
 	}
 	for _, h := range opts.BlobHosts {
-		hs[strings.ToLower(h)] = true
+		hs[hostKey(h)] = true
 	}
 	return hs
+}
+
+// hostKey is the form of a URL's host[:port] that hostSet compares: the
+// hostname in lower case, and the port only when it isn't 80 or 443. A
+// server addressed as https://chef.example.com hands out file URLs on
+// https://chef.example.com:443 (an Erlang Cinc Server's bookshelf does), and
+// both name the same host. Any other port is a different host.
+func hostKey(hostport string) string {
+	host, port := hostport, ""
+	if u, err := url.Parse("//" + hostport); err == nil {
+		host, port = u.Hostname(), u.Port()
+	}
+	host = strings.ToLower(host)
+	if port == "" || port == "80" || port == "443" {
+		return host
+	}
+	return net.JoinHostPort(host, port)
 }
 
 func (hs hostSet) check(u *url.URL) error {
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return fmt.Errorf("refusing to fetch cookbook file over %q: only http and https are allowed", u.Scheme)
 	}
-	if !hs[strings.ToLower(u.Host)] {
+	if !hs[hostKey(u.Host)] {
 		return fmt.Errorf("refusing to fetch cookbook file from host %s: not the server's host; allow an external bookshelf with --blob-host %s", u.Host, u.Host)
 	}
 	return nil

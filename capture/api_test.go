@@ -10,6 +10,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -268,5 +269,41 @@ func TestRedirectToAllowedHostIsFollowed(t *testing.T) {
 	}
 	if !w.HasBlob(md5hex("x")) {
 		t.Fatal("blob not stored")
+	}
+}
+
+// A server addressed without a port hands out file URLs with the scheme's
+// default port spelled out (an Erlang Cinc Server's bookshelf does), and the
+// other way round: both name the same host. Any other port is a different
+// host and must be allowed explicitly.
+func TestBlobHostsIgnoreDefaultPorts(t *testing.T) {
+	for _, tc := range []struct {
+		server    string
+		blobHosts []string
+		file      string
+		ok        bool
+	}{
+		{"https://chef.example.com", nil, "https://chef.example.com:443/bookshelf/a", true},
+		{"https://chef.example.com:443", nil, "https://chef.example.com/bookshelf/a", true},
+		{"https://Chef.Example.com", nil, "https://chef.example.COM:443/bookshelf/a", true},
+		{"http://chef.example.com", nil, "http://chef.example.com:80/bookshelf/a", true},
+		{"https://chef.example.com", nil, "https://chef.example.com:8443/bookshelf/a", false},
+		{"https://chef.example.com:8443", nil, "https://chef.example.com:8443/bookshelf/a", true},
+		{"https://chef.example.com:8443", nil, "https://chef.example.com/bookshelf/a", false},
+		{"https://[::1]", nil, "https://[::1]:443/bookshelf/a", true},
+		{"https://chef.example.com", []string{"bucket.s3.amazonaws.com"}, "https://bucket.s3.amazonaws.com:443/a", true},
+		{"https://chef.example.com", []string{"bucket.s3.amazonaws.com:443"}, "https://bucket.s3.amazonaws.com/a", true},
+		{"https://chef.example.com", []string{"bucket.s3.amazonaws.com"}, "https://bucket.s3.amazonaws.com:9000/a", false},
+		{"https://chef.example.com", []string{"minio.internal:9000"}, "https://minio.internal:9000/a", true},
+		{"https://chef.example.com", nil, "https://evil.example.com:443/a", false},
+	} {
+		u, err := url.Parse(tc.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = blobHosts(tc.server, Options{BlobHosts: tc.blobHosts}).check(u)
+		if (err == nil) != tc.ok {
+			t.Errorf("server %s, blob hosts %v, file %s: got %v, want ok=%v", tc.server, tc.blobHosts, tc.file, err, tc.ok)
+		}
 	}
 }

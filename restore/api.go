@@ -974,7 +974,22 @@ func (rs *restorer) policies(ctx context.Context, o string) error {
 			}
 		}
 	}
-	if err := rs.each(ctx, revs, func(ctx context.Context, pr string) error {
+	// A revision POST creates its policy if the policy is missing, and the
+	// Erlang Cinc Server fails one of two that create the same policy at
+	// once with a 500 (a unique-constraint violation). So one revision of
+	// each new policy goes first, and the rest once every policy exists.
+	var first, rest []string
+	firstOf := map[string]bool{}
+	for _, pr := range revs {
+		name, _, _ := strings.Cut(pr, "/")
+		if havePolicies[name] || firstOf[name] {
+			rest = append(rest, pr)
+			continue
+		}
+		firstOf[name] = true
+		first = append(first, pr)
+	}
+	restoreRev := func(ctx context.Context, pr string) error {
 		data, err := rs.r.Object("orgs/" + o + "/policies/" + pr + ".json")
 		if err != nil {
 			return err
@@ -989,8 +1004,11 @@ func (rs *restorer) policies(ctx context.Context, o string) error {
 		}
 		rs.rep.add("policy_revisions")
 		return nil
-	}); err != nil {
-		return err
+	}
+	for _, batch := range [][]string{first, rest} {
+		if err := rs.each(ctx, batch, restoreRev); err != nil {
+			return err
+		}
 	}
 	return rs.each(ctx, rs.names("orgs/"+o+"/policy_groups/"), func(ctx context.Context, g string) error {
 		doc, err := rs.object("orgs/" + o + "/policy_groups/" + g + ".json")
