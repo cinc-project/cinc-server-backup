@@ -218,7 +218,7 @@ func (rs *restorer) do(ctx context.Context, method, p string, body []byte, v str
 		return nil, nil
 	}
 	// cinc-api's errors already name the method and path.
-	data, _, err := rs.c.Do(cinc.WithServerAPIVersion(ctx, v), method, p, body)
+	data, _, err := rs.c.Do(cinc.ContextWithServerAPIVersion(ctx, v), method, p, body)
 	return data, err
 }
 
@@ -271,7 +271,7 @@ func (rs *restorer) preflight(ctx context.Context, orgs, users []string) error {
 	var clash []string
 	rs.onTarget = map[string]bool{}
 	check := func(p, what string) error {
-		_, _, err := rs.c.Do(cinc.WithServerAPIVersion(ctx, "1"), "GET", p, nil)
+		_, _, err := rs.c.Do(cinc.ContextWithServerAPIVersion(ctx, "1"), "GET", p, nil)
 		switch {
 		case err == nil:
 			rs.onTarget[what] = true

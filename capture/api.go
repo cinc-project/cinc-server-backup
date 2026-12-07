@@ -92,7 +92,7 @@ var errVanished = errors.New("vanished")
 
 // get fetches path at API version v. A 404 becomes errVanished.
 func (cr *crawler) get(ctx context.Context, path, v string) ([]byte, error) {
-	data, _, err := cr.c.Do(cinc.WithServerAPIVersion(ctx, v), "GET", path, nil)
+	data, _, err := cr.c.Do(cinc.ContextWithServerAPIVersion(ctx, v), "GET", path, nil)
 	if errors.Is(err, cinc.ErrNotFound) {
 		return nil, errVanished
 	}

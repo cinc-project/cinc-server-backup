@@ -35,10 +35,11 @@ func seedPolicies(t *testing.T, s *ngServer) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const ident = "0123456789abcdef0123456789abcdef01234567"
+	// cinc-api refuses a lock whose identifier does not match the cookbook's files.
+	ident, dotted := cb.Identifiers()
 	lock := func(rev string) []byte {
 		return []byte(`{"revision_id":"` + rev + `","name":"web","run_list":["recipe[app::default]"],"named_run_lists":{},
-			"cookbook_locks":{"app":{"version":"1.0.0","identifier":"` + ident + `","dotted_decimal_identifier":"1.2.3","cache_key":null,"source_options":{"path":"."}}},
+			"cookbook_locks":{"app":{"version":"1.0.0","identifier":"` + ident + `","dotted_decimal_identifier":"` + dotted + `","cache_key":null,"source_options":{"path":"."}}},
 			"default_attributes":{},"override_attributes":{},"solution_dependencies":{"Policyfile":[],"dependencies":{}}}`)
 	}
 	if _, _, err := c.Policies.PushRevision(ctx, lock(strings.Repeat("a", 40)), "prod", map[string]*cinc.LocalCookbook{"app": cb}); err != nil {
