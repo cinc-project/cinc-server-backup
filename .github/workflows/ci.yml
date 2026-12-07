@@ -76,3 +76,100 @@ jobs:
       - run: .github/scripts/e2e-ng.sh ng/dev/test-repo
         env:
           NG_IMAGE: ${{ steps.ng.outputs.image }}
+
+  erchef-source:
+    # Seeds a real Erlang Cinc Server (erchef) through its API with the cases
+    # a migration must carry (cmd/seed), backs it up, and migrates the backup
+    # into a fresh cinc-server-ng: restore, verify --server, back the target
+    # up and diff. The backup goes on to erchef-target. The Cinc Server
+    # version is pinned, so an upstream release can't turn a pull request red
+    # without a commit.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CINC_SERVER_VERSION: 15.10.125
+      WORKDIR: ${{ github.workspace }}/../e2e
+      CSB: ${{ github.workspace }}/../e2e/cinc-server-backup
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: integration/go.mod }
+      - name: Build
+        run: |
+          go build -o "$CSB" ./cmd/cinc-server-backup
+          (cd integration && go build -o "$WORKDIR/seed" ./cmd/seed)
+      - name: Install Cinc Server
+        run: echo "CINC_URL=$(.github/scripts/install-cinc-server.sh)" >> "$GITHUB_ENV"
+      - name: Seed and back up Cinc Server
+        env:
+          SSL_CERT_FILE: ${{ github.workspace }}/../e2e/certs.pem
+        run: |
+          "$WORKDIR/seed" --server "$CINC_URL" --key "$WORKDIR/pivotal.pem" | tee "$WORKDIR/deleted-users"
+          "$CSB" backup --server "$CINC_URL" --key "$WORKDIR/pivotal.pem" -o "$WORKDIR/erchef.csb"
+          "$CSB" verify "$WORKDIR/erchef.csb"
+          "$CSB" inspect "$WORKDIR/erchef.csb"
+          cp "$WORKDIR/erchef.csb" "$WORKDIR/deleted-users" "$RUNNER_TEMP/"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: erchef-backup
+          path: |
+            ${{ runner.temp }}/erchef.csb
+            ${{ runner.temp }}/deleted-users
+          retention-days: 7
+      - name: Start an empty cinc-server-ng
+        working-directory: integration
+        run: |
+          v=$(go list -m -f '{{.Version}}' github.com/cinc-project/cinc-server-ng)
+          mkdir -p "$WORKDIR/ng"
+          docker run -d --name ng --user "$(id -u):$(id -g)" -p 127.0.0.1:18890:8889 -v "$WORKDIR/ng:/keys" \
+            "ghcr.io/cinc-project/cinc-server-ng:${v#v}" --addr 0.0.0.0:8889 --key-out /keys/pivotal.pem --orgs placeholder
+          for _ in $(seq 60); do
+            if curl -fsS http://127.0.0.1:18890/_status >/dev/null 2>&1 && [ -s "$WORKDIR/ng/pivotal.pem" ]; then exit 0; fi
+            sleep 0.5
+          done
+          docker logs ng; exit 1
+      - name: Migrate into cinc-server-ng
+        run: |
+          OUT="$WORKDIR/to-ng" .github/scripts/e2e-restore.sh "$WORKDIR/erchef.csb" "$WORKDIR/deleted-users" \
+            http://127.0.0.1:18890 "$WORKDIR/ng/pivotal.pem"
+      - name: Server logs
+        if: failure()
+        run: |
+          docker logs ng 2>&1 | tail -200 || true
+          sudo cinc-server-ctl status || true
+          sudo tail -n 200 /var/log/cinc-project/opscode-erchef/current || true
+
+  erchef-target:
+    # Restores erchef-source's backup into a fresh Erlang Cinc Server: restore,
+    # verify --server, back the target up and diff.
+    needs: erchef-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CINC_SERVER_VERSION: 15.10.125
+      WORKDIR: ${{ github.workspace }}/../e2e
+      CSB: ${{ github.workspace }}/../e2e/cinc-server-backup
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
+      - run: go build -o "$CSB" ./cmd/cinc-server-backup
+      - name: Install Cinc Server
+        run: echo "CINC_URL=$(.github/scripts/install-cinc-server.sh)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: erchef-backup
+          path: ${{ runner.temp }}/erchef-backup
+      - name: Restore into Cinc Server
+        env:
+          SSL_CERT_FILE: ${{ github.workspace }}/../e2e/certs.pem
+        run: |
+          OUT="$WORKDIR/to-erchef" .github/scripts/e2e-restore.sh "$RUNNER_TEMP/erchef-backup/erchef.csb" \
+            "$RUNNER_TEMP/erchef-backup/deleted-users" "$CINC_URL" "$WORKDIR/pivotal.pem"
+      - name: Server logs
+        if: failure()
+        run: |
+          sudo cinc-server-ctl status || true
+          sudo tail -n 200 /var/log/cinc-project/opscode-erchef/current || true
