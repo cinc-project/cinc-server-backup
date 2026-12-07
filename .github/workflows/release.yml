@@ -1,9 +1,11 @@
 name: release
 
-# Build cinc-server-backup for each platform and attach the archives, with
-# SHA256SUMS and a signed build-provenance attestation, to the GitHub Release.
-# Runs when a release is published; run it by hand with a tag to (re)build the
-# assets of an existing release.
+# Build cinc-server-backup for each platform and attach the archives, .deb and
+# .rpm packages, SHA256SUMS and a signed build-provenance attestation to the
+# GitHub Release. Runs when a release is published; run it by hand with a tag
+# to (re)build the assets of an existing release. The tag's source is built
+# with this commit's scripts and packaging config, so tags older than them
+# build too.
 on:
   release:
     types: [published]
@@ -28,39 +30,70 @@ jobs:
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::not a version tag: $TAG"; exit 1; }
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ env.TAG }}
+          path: src
+          persist-credentials: false
+
+      - name: Check out the release tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tools
+          sparse-checkout: .github
           persist-credentials: false
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version-file: src/go.mod
           # No cache in a release build: the Actions cache is shared across refs,
           # so a poisoned entry from a lower-trust run would ship in the assets.
           cache: false
 
-      - name: Build archives
+      - name: Install nfpm
+        run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0
+
+      - name: Build
+        working-directory: src
         env:
           VERSION: ${{ env.TAG }}
-        run: .github/scripts/dist.sh
+        run: ../tools/.github/scripts/dist.sh
 
       - name: Check the Linux binary
+        working-directory: src/dist
         run: |
-          tar -xzf "dist/cinc-server-backup_${TAG}_linux_amd64.tar.gz" -C "$RUNNER_TEMP"
+          tar -xzf "cinc-server-backup_${TAG}_linux_amd64.tar.gz" -C "$RUNNER_TEMP"
           got=$("$RUNNER_TEMP/cinc-server-backup_${TAG}_linux_amd64/cinc-server-backup" version)
           echo "$got"
           [ "$got" = "cinc-server-backup $TAG" ]
+
+      - name: Check the .deb installs
+        working-directory: src/dist
+        run: |
+          sudo apt-get install -y "./cinc-server-backup_${TAG}_linux_amd64.deb"
+          [ "$(/usr/bin/cinc-server-backup version)" = "cinc-server-backup $TAG" ]
+          sudo apt-get remove -y cinc-server-backup
+
+      - name: Check the .rpm installs
+        working-directory: src/dist
+        run: |
+          docker run --rm -e TAG -v "$PWD:/dist:ro" fedora:latest sh -euc '
+            dnf install -y "/dist/cinc-server-backup_${TAG}_linux_amd64.rpm"
+            [ "$(/usr/bin/cinc-server-backup version)" = "cinc-server-backup $TAG" ]'
 
       # Verify a download with:
       #   gh attestation verify <file> --repo cinc-project/cinc-server-backup
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
-            dist/*.tar.gz
-            dist/*.zip
+            src/dist/*.tar.gz
+            src/dist/*.zip
+            src/dist/*.deb
+            src/dist/*.rpm
 
       - name: Upload release assets
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" dist/*.tar.gz dist/*.zip dist/SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+        working-directory: src/dist
+        run: gh release upload "$TAG" ./*.tar.gz ./*.zip ./*.deb ./*.rpm SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"

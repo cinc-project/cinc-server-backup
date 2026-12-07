@@ -1,0 +1,49 @@
+# nfpm config for the cinc-server-backup .deb and .rpm. dist.sh runs nfpm from
+# a staging directory holding the linux binary, LICENSE, README.md and
+# completions/ (nfpm reads contents' src relative to its working directory),
+# with these set:
+#   PKG_VERSION  version without the leading "v", e.g. 1.2.3 or 1.2.3-rc.1
+#   PKG_ARCH     Go architecture: amd64 or arm64 (nfpm maps it per packager)
+name: cinc-server-backup
+version: ${PKG_VERSION}
+version_schema: semver
+arch: ${PKG_ARCH}
+platform: linux
+section: admin
+priority: optional
+maintainer: Cinc Project <maintainers@cinc.sh>
+vendor: Cinc Project
+homepage: https://github.com/cinc-project/cinc-server-backup
+license: Apache-2.0
+description: |-
+  Back up and restore a whole Cinc Server or Chef Infra Server.
+  Takes a full backup of a Cinc Server or Chef Infra Server over its API into
+  one portable file, and restores it into a Cinc Server, a Chef Infra Server
+  or cinc-server-ng.
+
+contents:
+  - src: ./cinc-server-backup
+    dst: /usr/bin/cinc-server-backup
+    file_info: { mode: 0755 }
+
+  - src: ./README.md
+    dst: /usr/share/doc/cinc-server-backup/README.md
+  - src: ./LICENSE
+    dst: /usr/share/doc/cinc-server-backup/copyright
+    packager: deb
+  - src: ./LICENSE
+    dst: /usr/share/licenses/cinc-server-backup/LICENSE
+    packager: rpm
+    type: license
+
+  - src: ./completions/cinc-server-backup.bash
+    dst: /usr/share/bash-completion/completions/cinc-server-backup
+  - src: ./completions/cinc-server-backup.fish
+    dst: /usr/share/fish/vendor_completions.d/cinc-server-backup.fish
+  # Debian's zsh reads vendor-completions; Fedora and RHEL read site-functions.
+  - src: ./completions/_cinc-server-backup
+    dst: /usr/share/zsh/vendor-completions/_cinc-server-backup
+    packager: deb
+  - src: ./completions/_cinc-server-backup
+    dst: /usr/share/zsh/site-functions/_cinc-server-backup
+    packager: rpm
